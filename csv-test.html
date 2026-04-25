@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CSV Fetch Test</title>
+<style>
+  body{
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    max-width: 900px; margin: 30px auto; padding: 0 20px;
+    background:#f8fafc; color:#0f172a; line-height:1.5;
+  }
+  h1{ font-size:20px; margin-bottom:8px; }
+  p{ color:#475569; font-size:14px; margin-bottom:16px; }
+  .url-box{
+    background:#fff; border:1px solid #cbd5e1; border-radius:8px;
+    padding:10px 12px; font-size:12px; word-break:break-all; margin-bottom:14px;
+  }
+  .row{ display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap; }
+  button{
+    background:#0f172a; color:#fff; border:none; padding:10px 16px;
+    border-radius:8px; font-family:inherit; font-size:13px; cursor:pointer;
+  }
+  button:hover{ background:#1e293b; }
+  button.alt{ background:#fff; color:#0f172a; border:1px solid #cbd5e1; }
+  .status{
+    padding:12px 14px; border-radius:8px; margin-bottom:14px; font-size:13px;
+    background:#fff; border:1px solid #e2e8f0;
+  }
+  .status.ok{ background:#ecfdf5; border-color:#a7f3d0; color:#065f46; }
+  .status.err{ background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+  .status.info{ background:#eff6ff; border-color:#bfdbfe; color:#1e40af; }
+  pre{
+    background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px;
+    font-size:12px; overflow:auto; max-height:400px; white-space:pre-wrap;
+    word-break:break-word;
+  }
+  .preview{ background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:14px; font-size:12px; max-height:300px; overflow:auto; }
+  table{ border-collapse:collapse; width:100%; font-size:11px; }
+  th,td{ border:1px solid #e2e8f0; padding:4px 6px; text-align:left; }
+  th{ background:#f1f5f9; font-weight:600; }
+</style>
+</head>
+<body>
+
+<h1>CSV Fetch Diagnostic</h1>
+<p>Tries 3 different methods to fetch your Google Sheet CSV. Open browser DevTools (F12 → Console tab) for full logs.</p>
+
+<div class="url-box" id="urlDisplay"></div>
+
+<div class="row">
+  <button onclick="testDirect()">1. Direct fetch</button>
+  <button class="alt" onclick="testProxy1()">2. Via allorigins proxy</button>
+  <button class="alt" onclick="testProxy2()">3. Via corsproxy.io</button>
+  <button class="alt" onclick="testAll()">Run all 3</button>
+</div>
+
+<div id="output"></div>
+
+<script>
+const URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRBc6wqtCUP5YoFqfqGbA5mE58Bug7cBm1TMqwZjXKEOZYJxiGYWPD1I_nxcTbQ10L5q7Mv470QLlmz/pub?gid=294403578&single=true&output=csv";
+
+document.getElementById("urlDisplay").textContent = URL;
+
+function append(html){
+  document.getElementById("output").insertAdjacentHTML("beforeend", html);
+}
+
+function status(cls, msg){
+  return `<div class="status ${cls}">${msg}</div>`;
+}
+
+function preview(text){
+  const lines = text.split("\n").slice(0, 6);
+  const isHtml = text.slice(0,200).toLowerCase().includes("<html") || text.slice(0,200).toLowerCase().includes("<!doctype");
+  return `
+    <div class="status info">
+      <strong>Response received:</strong> ${text.length.toLocaleString()} chars · ${text.split("\n").length} lines
+      ${isHtml ? '<br><strong style="color:#dc2626;">⚠ Response looks like HTML, not CSV. Sheet might not be published correctly.</strong>' : ''}
+    </div>
+    <div class="preview"><strong>First 6 lines:</strong><pre style="background:transparent;color:#0f172a;padding:8px 0;">${escapeHtml(lines.join("\n"))}</pre></div>
+  `;
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+}
+
+async function tryFetch(label, fetchUrl){
+  append(`<h3 style="margin-top:24px; font-size:14px;">${label}</h3>`);
+  append(status("info", `Fetching: <code style="font-size:11px;">${escapeHtml(fetchUrl)}</code>`));
+  console.log(`[${label}] Starting fetch:`, fetchUrl);
+  try{
+    const t0 = Date.now();
+    const res = await fetch(fetchUrl, { redirect: "follow", cache: "no-store" });
+    const elapsed = Date.now() - t0;
+    console.log(`[${label}] Response:`, res.status, res.statusText, `(${elapsed}ms)`);
+    if(!res.ok){
+      append(status("err", `❌ HTTP ${res.status} ${res.statusText} (${elapsed}ms)`));
+      return;
+    }
+    const text = await res.text();
+    append(status("ok", `✓ Success (${elapsed}ms · HTTP ${res.status})`));
+    append(preview(text));
+    console.log(`[${label}] First 500 chars:`, text.slice(0, 500));
+  }catch(err){
+    console.error(`[${label}] FAILED:`, err);
+    append(status("err", `❌ Error: ${escapeHtml(err.message)} <br><span style="font-size:11px;opacity:.7;">(check browser console for details — usually CORS or network)</span>`));
+  }
+}
+
+function testDirect(){
+  document.getElementById("output").innerHTML = "";
+  tryFetch("Method 1 — Direct fetch", URL);
+}
+
+function testProxy1(){
+  document.getElementById("output").innerHTML = "";
+  tryFetch("Method 2 — allorigins proxy", "https://api.allorigins.win/raw?url=" + encodeURIComponent(URL));
+}
+
+function testProxy2(){
+  document.getElementById("output").innerHTML = "";
+  tryFetch("Method 3 — corsproxy.io", "https://corsproxy.io/?" + encodeURIComponent(URL));
+}
+
+async function testAll(){
+  document.getElementById("output").innerHTML = "";
+  await tryFetch("Method 1 — Direct fetch", URL);
+  await tryFetch("Method 2 — allorigins proxy", "https://api.allorigins.win/raw?url=" + encodeURIComponent(URL));
+  await tryFetch("Method 3 — corsproxy.io", "https://corsproxy.io/?" + encodeURIComponent(URL));
+}
+</script>
+
+</body>
+</html>
